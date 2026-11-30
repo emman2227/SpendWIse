@@ -1,4 +1,5 @@
 import { Link, useRouter } from 'expo-router';
+import { CheckCircle, Lock, Mail, Phone, User } from 'lucide-react-native';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -13,7 +14,10 @@ import {
   View,
 } from 'react-native';
 
+import { AppLogo, SurfaceCard } from '../../src/components/ui';
 import { api } from '../../src/lib/api/client';
+import { radii, spacing } from '../../src/theme/tokens';
+import { useTheme } from '../../src/theme/use-theme';
 
 export default function RegisterScreen() {
   const [name, setName] = useState('');
@@ -25,6 +29,7 @@ export default function RegisterScreen() {
   const [success, setSuccess] = useState(false);
 
   const router = useRouter();
+  const { colors, isDark } = useTheme();
 
   const handleRegister = async () => {
     if (!name.trim() || !email.trim() || !password) {
@@ -52,95 +57,173 @@ export default function RegisterScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardView}
       >
         <ScrollView contentContainerStyle={styles.container}>
+          {/* Brand Header */}
           <View style={styles.header}>
-            <Text style={styles.eyebrow}>Get started</Text>
-            <Text style={styles.title}>Create account</Text>
-            <Text style={styles.subtitle}>
-              Sign up to start tracking your finances with AI insights.
-            </Text>
+            <AppLogo size={42} showText />
+            <View style={styles.headerTextGroup}>
+              <Text style={[styles.title, { color: colors.ink }]}>Create account</Text>
+              <Text style={[styles.subtitle, { color: colors.inkSoft }]}>
+                Join SpendWise to manage your money with autonomous intelligence.
+              </Text>
+            </View>
           </View>
 
+          {/* Error Message */}
           {error ? (
-            <View style={styles.errorBox}>
-              <Text style={styles.errorText}>{error}</Text>
+            <View
+              style={[
+                styles.errorBox,
+                {
+                  backgroundColor: isDark ? 'rgba(226, 99, 77, 0.15)' : '#FEE2E2',
+                  borderColor: isDark ? 'rgba(226, 99, 77, 0.4)' : '#F87171',
+                },
+              ]}
+            >
+              <Text style={[styles.errorText, { color: colors.danger }]}>{error}</Text>
             </View>
           ) : null}
 
+          {/* Success Banner */}
           {success ? (
-            <View style={styles.successBox}>
-              <Text style={styles.successTitle}>Registration successful!</Text>
-              <Text style={styles.successText}>
-                Please check your email for verification before signing in.
+            <SurfaceCard tone="mint" style={styles.successCard}>
+              <View style={styles.successTop}>
+                <View
+                  style={[
+                    styles.successIconBox,
+                    {
+                      backgroundColor: isDark
+                        ? 'rgba(41, 184, 168, 0.25)'
+                        : 'rgba(15, 123, 113, 0.15)',
+                    },
+                  ]}
+                >
+                  <CheckCircle size={24} color={colors.brand} />
+                </View>
+                <Text style={[styles.successTitle, { color: colors.ink }]}>
+                  Registration Successful!
+                </Text>
+              </View>
+              <Text style={[styles.successDesc, { color: colors.inkSoft }]}>
+                Your SpendWise account has been created. Please check your email to verify before
+                signing in.
               </Text>
               <TouchableOpacity
-                style={styles.button}
+                style={[styles.button, { backgroundColor: colors.brand }]}
                 onPress={() => router.replace('/(auth)/login')}
               >
                 <Text style={styles.buttonText}>Go to Sign In</Text>
               </TouchableOpacity>
-            </View>
+            </SurfaceCard>
           ) : (
-            <View style={styles.form}>
+            <SurfaceCard tone="default" style={styles.formCard}>
               <View style={styles.field}>
-                <Text style={styles.label}>Full Name</Text>
-                <TextInput
-                  style={styles.input}
-                  value={name}
-                  onChangeText={setName}
-                  placeholder="Jane Doe"
-                  placeholderTextColor="#94A3B8"
-                  editable={!isSubmitting}
-                />
+                <Text style={[styles.label, { color: colors.inkSoft }]}>FULL NAME</Text>
+                <View
+                  style={[
+                    styles.inputBox,
+                    {
+                      backgroundColor: colors.paperStrong,
+                      borderColor: colors.line,
+                    },
+                  ]}
+                >
+                  <User size={18} color={colors.inkSoft} />
+                  <TextInput
+                    style={[styles.input, { color: colors.ink }]}
+                    value={name}
+                    onChangeText={setName}
+                    placeholder="Jane Doe"
+                    placeholderTextColor={colors.inkSoft}
+                    editable={!isSubmitting}
+                  />
+                </View>
               </View>
 
               <View style={styles.field}>
-                <Text style={styles.label}>Email Address</Text>
-                <TextInput
-                  style={styles.input}
-                  value={email}
-                  onChangeText={setEmail}
-                  placeholder="name@example.com"
-                  placeholderTextColor="#94A3B8"
-                  autoCapitalize="none"
-                  keyboardType="email-address"
-                  editable={!isSubmitting}
-                />
+                <Text style={[styles.label, { color: colors.inkSoft }]}>EMAIL ADDRESS</Text>
+                <View
+                  style={[
+                    styles.inputBox,
+                    {
+                      backgroundColor: colors.paperStrong,
+                      borderColor: colors.line,
+                    },
+                  ]}
+                >
+                  <Mail size={18} color={colors.inkSoft} />
+                  <TextInput
+                    style={[styles.input, { color: colors.ink }]}
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder="name@example.com"
+                    placeholderTextColor={colors.inkSoft}
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    editable={!isSubmitting}
+                  />
+                </View>
               </View>
 
               <View style={styles.field}>
-                <Text style={styles.label}>Phone Number</Text>
-                <TextInput
-                  style={styles.input}
-                  value={phone}
-                  onChangeText={setPhone}
-                  placeholder="+15551234567"
-                  placeholderTextColor="#94A3B8"
-                  keyboardType="phone-pad"
-                  editable={!isSubmitting}
-                />
+                <Text style={[styles.label, { color: colors.inkSoft }]}>PHONE NUMBER</Text>
+                <View
+                  style={[
+                    styles.inputBox,
+                    {
+                      backgroundColor: colors.paperStrong,
+                      borderColor: colors.line,
+                    },
+                  ]}
+                >
+                  <Phone size={18} color={colors.inkSoft} />
+                  <TextInput
+                    style={[styles.input, { color: colors.ink }]}
+                    value={phone}
+                    onChangeText={setPhone}
+                    placeholder="+15551234567"
+                    placeholderTextColor={colors.inkSoft}
+                    keyboardType="phone-pad"
+                    editable={!isSubmitting}
+                  />
+                </View>
               </View>
 
               <View style={styles.field}>
-                <Text style={styles.label}>Password</Text>
-                <TextInput
-                  style={styles.input}
-                  value={password}
-                  onChangeText={setPassword}
-                  placeholder="••••••••"
-                  placeholderTextColor="#94A3B8"
-                  secureTextEntry
-                  editable={!isSubmitting}
-                />
+                <Text style={[styles.label, { color: colors.inkSoft }]}>PASSWORD</Text>
+                <View
+                  style={[
+                    styles.inputBox,
+                    {
+                      backgroundColor: colors.paperStrong,
+                      borderColor: colors.line,
+                    },
+                  ]}
+                >
+                  <Lock size={18} color={colors.inkSoft} />
+                  <TextInput
+                    style={[styles.input, { color: colors.ink }]}
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="••••••••"
+                    placeholderTextColor={colors.inkSoft}
+                    secureTextEntry
+                    editable={!isSubmitting}
+                  />
+                </View>
               </View>
 
               <TouchableOpacity
-                style={[styles.button, isSubmitting && styles.buttonDisabled]}
+                style={[
+                  styles.button,
+                  { backgroundColor: colors.brand },
+                  isSubmitting && styles.buttonDisabled,
+                ]}
                 onPress={handleRegister}
                 disabled={isSubmitting}
               >
@@ -152,14 +235,16 @@ export default function RegisterScreen() {
               </TouchableOpacity>
 
               <View style={styles.footer}>
-                <Text style={styles.footerText}>Already have an account? </Text>
+                <Text style={[styles.footerText, { color: colors.inkSoft }]}>
+                  Already have an account?{' '}
+                </Text>
                 <Link href="/(auth)/login" asChild>
                   <TouchableOpacity>
-                    <Text style={styles.linkText}>Sign In</Text>
+                    <Text style={[styles.linkText, { color: colors.brand }]}>Sign In</Text>
                   </TouchableOpacity>
                 </Link>
               </View>
-            </View>
+            </SurfaceCard>
           )}
         </ScrollView>
       </KeyboardAvoidingView>
@@ -170,113 +255,117 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F7F5EE',
   },
   keyboardView: {
     flex: 1,
   },
   container: {
-    padding: 24,
-    gap: 20,
+    padding: spacing.xl,
+    gap: spacing.lg,
+    flexGrow: 1,
   },
   header: {
-    gap: 8,
-    marginTop: 20,
+    gap: spacing.md,
+    marginTop: spacing.xs,
   },
-  eyebrow: {
-    color: '#0F766E',
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1.5,
-    textTransform: 'uppercase',
+  headerTextGroup: {
+    gap: 6,
+    marginTop: spacing.xs,
   },
   title: {
-    color: '#0F172A',
-    fontSize: 32,
-    fontWeight: '700',
+    fontSize: 30,
+    fontWeight: '800',
+    letterSpacing: -0.5,
   },
   subtitle: {
-    color: '#475569',
-    fontSize: 15,
-    lineHeight: 22,
-  },
-  errorBox: {
-    backgroundColor: '#FEE2E2',
-    borderColor: '#F87171',
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-  },
-  errorText: {
-    color: '#B91C1C',
-    fontSize: 14,
-  },
-  successBox: {
-    backgroundColor: '#E0F2FE',
-    borderColor: '#38BDF8',
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 20,
-    gap: 12,
-  },
-  successTitle: {
-    color: '#0369A1',
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  successText: {
-    color: '#0C4A6E',
     fontSize: 14,
     lineHeight: 20,
   },
-  form: {
-    gap: 14,
+  errorBox: {
+    borderWidth: 1,
+    borderRadius: radii.lg,
+    padding: spacing.md,
+  },
+  errorText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  successCard: {
+    padding: spacing.xl,
+    gap: spacing.md,
+  },
+  successTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  successIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  successTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    flex: 1,
+  },
+  successDesc: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  formCard: {
+    gap: spacing.md,
+    padding: spacing.lg,
   },
   field: {
     gap: 6,
   },
   label: {
-    color: '#334155',
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
+  inputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: radii.lg,
+    paddingHorizontal: 14,
+    height: 48,
   },
   input: {
-    backgroundColor: '#FFFFFF',
-    borderColor: '#CBD5E1',
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    fontSize: 16,
-    color: '#0F172A',
+    flex: 1,
+    fontSize: 15,
+    height: '100%',
   },
   button: {
-    backgroundColor: '#0F766E',
-    borderRadius: 12,
+    borderRadius: radii.lg,
     paddingVertical: 14,
     alignItems: 'center',
-    marginTop: 8,
+    justifyContent: 'center',
+    marginTop: spacing.xs,
   },
   buttonDisabled: {
     opacity: 0.6,
   },
   buttonText: {
     color: '#FFFFFF',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
   },
   footer: {
     flexDirection: 'row',
     justifyContent: 'center',
-    marginTop: 12,
+    marginTop: spacing.xs,
   },
   footerText: {
-    color: '#64748B',
-    fontSize: 14,
+    fontSize: 13,
   },
   linkText: {
-    color: '#0F766E',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
   },
 });
