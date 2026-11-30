@@ -1,61 +1,129 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearStoredTokens, getStoredTokens, saveTokens } from '../../auth/secure-storage';
 import { api, ApiClientError } from '../client';
 
-describe('Mobile API Client End-to-End Smoke Test', () => {
-  it('authenticates against live API, rotates tokens, and accesses protected resources', async () => {
-    // 1. Clear any prior storage
+describe('Mobile API Client Smoke & Interceptor Test', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(async () => {
     await clearStoredTokens();
+  });
 
-    // 2. Perform Login
-    const loginPayload = {
-      email: 'demo@spendwise.com',
-      password: 'password123',
-    };
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
 
-    const loginResponse = await api.post<{
-      user: { id: string; email: string; name: string };
-      tokens: { accessToken: string; refreshToken: string; expiresIn: number };
-    }>('/auth/login', loginPayload);
+  it('authenticates, attaches Bearer headers, and silently refreshes on 401', async () => {
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      const urlStr = String(url);
 
-    expect(loginResponse.user.email).toBe('demo@spendwise.com');
-    expect(loginResponse.tokens.accessToken).toBeDefined();
-    expect(loginResponse.tokens.refreshToken).toBeDefined();
+      // 1. Login endpoint
+      if (urlStr.includes('/auth/login')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              user: { id: 'u1', email: 'demo@spendwise.com', name: 'Demo' },
+              tokens: {
+                accessToken: 'initial_access_token',
+                refreshToken: 'initial_refresh_token',
+                expiresIn: 900,
+              },
+            },
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
 
-    // Save tokens in secure storage
-    await saveTokens(loginResponse.tokens);
+      // 2. Refresh endpoint
+      if (urlStr.includes('/auth/refresh')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              user: { id: 'u1', email: 'demo@spendwise.com' },
+              tokens: {
+                accessToken: 'rotated_access_token',
+                refreshToken: 'rotated_refresh_token',
+                expiresIn: 900,
+              },
+            },
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
 
-    // 3. Access Protected /users/me using stored accessToken
-    const profile = await api.get<{ id: string; email: string; name: string }>('/users/me');
-    expect(profile.id).toBe(loginResponse.user.id);
-    expect(profile.email).toBe('demo@spendwise.com');
+      // 3. Protected endpoint (/users/me)
+      if (urlStr.includes('/users/me')) {
+        const authHeader =
+          (init?.headers as Headers)?.get?.('Authorization') ??
+          (init?.headers as Record<string, string>)?.[`Authorization`];
 
-    // 4. Test Silent Token Refresh on 401
-    // Simulate expired access token while keeping a valid refresh token
-    const initialTokens = await getStoredTokens();
-    await saveTokens({
-      accessToken: 'invalid.expired.jwt',
-      refreshToken: initialTokens.refreshToken!,
+        // First attempt with expired token fails with 401
+        if (authHeader?.includes('expired_token')) {
+          return new Response(JSON.stringify({ message: 'Unauthorized' }), {
+            status: 401,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+
+        // Retry with rotated token succeeds
+        if (
+          authHeader?.includes('rotated_access_token') ||
+          authHeader?.includes('initial_access_token')
+        ) {
+          return new Response(
+            JSON.stringify({
+              data: { id: 'u1', email: 'demo@spendwise.com', name: 'Demo' },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        return new Response(JSON.stringify({ message: 'Unauthorized' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      return new Response(JSON.stringify({ data: null }), { status: 200 });
     });
 
-    // The client should catch 401, call /auth/refresh silently, update stored tokens, and return user profile
-    const profileAfterRefresh = await api.get<{ id: string; email: string }>('/users/me');
-    expect(profileAfterRefresh.email).toBe('demo@spendwise.com');
+    // Step A: Login
+    const loginResult = await api.post<{
+      user: { id: string; email: string };
+      tokens: { accessToken: string; refreshToken: string };
+    }>('/auth/login', { email: 'demo@spendwise.com', password: 'password123' });
 
-    const rotatedTokens = await getStoredTokens();
-    expect(rotatedTokens.accessToken).not.toBe('invalid.expired.jwt');
-    expect(rotatedTokens.accessToken).toBeDefined();
+    expect(loginResult.user.email).toBe('demo@spendwise.com');
+    await saveTokens(loginResult.tokens);
 
-    // 5. Cleanup
-    await clearStoredTokens();
-    const cleaned = await getStoredTokens();
-    expect(cleaned.accessToken).toBeUndefined();
+    // Step B: Call protected route
+    const userProfile = await api.get<{ id: string; email: string }>('/users/me');
+    expect(userProfile.email).toBe('demo@spendwise.com');
+
+    // Step C: Simulate expired token and test silent refresh interceptor
+    await saveTokens({
+      accessToken: 'expired_token',
+      refreshToken: 'initial_refresh_token',
+    });
+
+    const refreshedProfile = await api.get<{ id: string; email: string }>('/users/me');
+    expect(refreshedProfile.email).toBe('demo@spendwise.com');
+
+    const updatedTokens = await getStoredTokens();
+    expect(updatedTokens.accessToken).toBe('rotated_access_token');
+    expect(updatedTokens.refreshToken).toBe('rotated_refresh_token');
   });
 
   it('rejects with ApiClientError when unauthenticated on protected routes without tokens', async () => {
-    await clearStoredTokens();
+    globalThis.fetch = vi.fn().mockImplementation(async () => {
+      return new Response(JSON.stringify({ message: 'Unauthorized' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
 
+    await clearStoredTokens();
     await expect(api.get('/users/me')).rejects.toThrow(ApiClientError);
   });
 });
