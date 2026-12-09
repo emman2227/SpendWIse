@@ -1,7 +1,16 @@
 import { formatCurrency } from '@spendwise/shared';
-import { AlertTriangle, Lightbulb, Sparkles } from 'lucide-react-native';
-import { useState } from 'react';
+import { useRouter } from 'expo-router';
 import {
+  AlertTriangle,
+  ChevronRight,
+  MessageSquareText,
+  RefreshCw,
+  Sparkles,
+  X,
+} from 'lucide-react-native';
+import { useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
   RefreshControl,
   SafeAreaView,
   ScrollView,
@@ -11,15 +20,56 @@ import {
   View,
 } from 'react-native';
 
-import { Badge, EmptyState, InsightsSkeleton, SurfaceCard } from '../../src/components/ui';
-import { useAlerts } from '../../src/lib/api/hooks/use-alerts';
+import { SheetErrorBanner } from '../../src/components/sheets/SheetErrorBanner';
+import {
+  Badge,
+  type BadgeVariant,
+  EmptyState,
+  InsightsSkeleton,
+  SurfaceCard,
+} from '../../src/components/ui';
+import {
+  useAlerts,
+  useDismissAlert,
+  useDismissAllAlerts,
+} from '../../src/lib/api/hooks/use-alerts';
 import { useDashboard } from '../../src/lib/api/hooks/use-dashboard';
+import { useGenerateAnalytics } from '../../src/lib/api/hooks/use-insights';
+import { openInsightChat } from '../../src/lib/navigation/open-insight';
 import { radii, spacing } from '../../src/theme/tokens';
 import { useTheme } from '../../src/theme/use-theme';
 
+type InsightsFilter = 'all' | 'insights' | 'alerts';
+
+const getInsightBadgeVariant = (severity?: string): BadgeVariant => {
+  switch (severity) {
+    case 'critical':
+      return 'danger';
+    case 'warning':
+      return 'warning';
+    case 'positive':
+      return 'success';
+    default:
+      return 'info';
+  }
+};
+
+const getAlertBadgeVariant = (severity?: string): BadgeVariant => {
+  switch (severity) {
+    case 'danger':
+      return 'danger';
+    case 'warning':
+      return 'warning';
+    default:
+      return 'info';
+  }
+};
+
 export default function InsightsScreen() {
+  const router = useRouter();
   const { colors, isDark } = useTheme();
-  const [filter, setFilter] = useState<'all' | 'high' | 'forecast'>('all');
+  const [filter, setFilter] = useState<InsightsFilter>('all');
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const {
     data: dashboardData,
@@ -34,41 +84,69 @@ export default function InsightsScreen() {
     refetch: refetchAlerts,
   } = useAlerts();
 
+  const generateAnalytics = useGenerateAnalytics();
+  const dismissAlert = useDismissAlert();
+  const dismissAllAlerts = useDismissAllAlerts();
+
   const isRefreshing = isDashRefetching || isAlertsRefetching;
   const isLoading = isDashLoading || isAlertsLoading;
 
+  const insights = dashboardData?.insights ?? [];
+  const forecast = dashboardData?.forecast;
+  const activeAlerts = useMemo(
+    () => alerts.filter((alert) => alert.status !== 'dismissed'),
+    [alerts],
+  );
+
   const handleRefresh = async () => {
+    setActionError(null);
     await Promise.all([refetchDash(), refetchAlerts()]);
   };
 
-  const insights = dashboardData?.insights ?? [];
-  const forecast = dashboardData?.forecast;
-
-  const allItems = [
-    ...alerts.map((alert) => ({
-      id: alert.id,
-      title: `${alert.type.toUpperCase()}: ${alert.merchant || alert.category}`,
-      message: alert.reason,
-      severity: alert.severity,
-      isAlert: true,
-      category: alert.type,
-    })),
-    ...insights.map((insight) => ({
-      id: insight.id,
-      title: insight.title,
-      message: insight.message,
-      severity: insight.severity ?? 'medium',
-      isAlert: false,
-      category: 'AI Insight',
-    })),
-  ];
-
-  const filteredItems = allItems.filter((item) => {
-    if (filter === 'high') {
-      return item.severity === 'high' || item.severity === 'critical';
+  const handleGenerateAi = async () => {
+    setActionError(null);
+    try {
+      await generateAnalytics.mutateAsync();
+    } catch (err) {
+      setActionError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not refresh AI insights. Please try again.',
+      );
     }
-    return true;
-  });
+  };
+
+  const handleDismissAlert = async (alertId: string) => {
+    setActionError(null);
+    try {
+      await dismissAlert.mutateAsync(alertId);
+    } catch (err) {
+      setActionError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not dismiss alert. Please try again.',
+      );
+    }
+  };
+
+  const handleDismissAll = async () => {
+    setActionError(null);
+    try {
+      await dismissAllAlerts.mutateAsync();
+    } catch (err) {
+      setActionError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not dismiss alerts. Please try again.',
+      );
+    }
+  };
+
+  const showInsights = filter === 'all' || filter === 'insights';
+  const showAlerts = filter === 'all' || filter === 'alerts';
+  const visibleInsights = showInsights ? insights : [];
+  const visibleAlerts = showAlerts ? activeAlerts : [];
+  const hasVisibleFeed = visibleInsights.length > 0 || visibleAlerts.length > 0;
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.bg }]}>
@@ -83,11 +161,40 @@ export default function InsightsScreen() {
           />
         }
       >
-        {/* Compact Header */}
+        {/* Compact Header + Refresh AI CTA */}
         <View style={styles.headerRow}>
           <Text style={[styles.title, { color: colors.ink }]}>Insights</Text>
-          {!isLoading ? <Badge variant="info">{allItems.length} signals</Badge> : null}
+
+          <TouchableOpacity
+            style={[
+              styles.refreshAiBtn,
+              {
+                backgroundColor: colors.paper,
+                borderColor: colors.line,
+              },
+              generateAnalytics.isPending && styles.disabledBtn,
+            ]}
+            onPress={() => void handleGenerateAi()}
+            disabled={generateAnalytics.isPending}
+          >
+            {generateAnalytics.isPending ? (
+              <ActivityIndicator size="small" color={colors.brand} />
+            ) : (
+              <RefreshCw size={14} color={colors.brand} />
+            )}
+            <Text style={[styles.refreshAiText, { color: colors.ink }]}>
+              {generateAnalytics.isPending ? 'Analyzing...' : 'Refresh AI'}
+            </Text>
+          </TouchableOpacity>
         </View>
+
+        {actionError ? (
+          <SheetErrorBanner
+            message={actionError}
+            onRetry={() => void handleGenerateAi()}
+            disabled={generateAnalytics.isPending}
+          />
+        ) : null}
 
         {isLoading ? (
           <InsightsSkeleton />
@@ -133,9 +240,9 @@ export default function InsightsScreen() {
             <View style={styles.filterRow}>
               {(
                 [
-                  { key: 'all', label: 'All Signals' },
-                  { key: 'high', label: 'High Priority' },
-                  { key: 'forecast', label: 'Forecast' },
+                  { key: 'all', label: `All (${insights.length + activeAlerts.length})` },
+                  { key: 'insights', label: `AI Insights (${insights.length})` },
+                  { key: 'alerts', label: `Alerts (${activeAlerts.length})` },
                 ] as const
               ).map((tab) => {
                 const active = filter === tab.key;
@@ -164,59 +271,174 @@ export default function InsightsScreen() {
               })}
             </View>
 
-            {/* Feed */}
-            {filteredItems.length === 0 ? (
+            {!hasVisibleFeed ? (
               <EmptyState
                 icon={Sparkles}
-                title="No signals right now"
-                description="As you log more expenses, SpendWise will surface spending patterns, anomalies, and savings tips."
+                title={filter === 'alerts' ? 'No active alerts' : 'No AI insights generated yet'}
+                description={
+                  filter === 'alerts'
+                    ? 'You are within your budget thresholds right now.'
+                    : 'Tap Refresh AI to analyze your recent spending and ask follow-up questions.'
+                }
+                action={
+                  filter !== 'alerts' ? (
+                    <TouchableOpacity
+                      style={[styles.ctaButton, { backgroundColor: colors.brand }]}
+                      onPress={() => void handleGenerateAi()}
+                      disabled={generateAnalytics.isPending}
+                    >
+                      <Sparkles size={15} color="#FFFFFF" />
+                      <Text style={styles.ctaButtonText}>Generate Insights</Text>
+                    </TouchableOpacity>
+                  ) : undefined
+                }
               />
             ) : (
-              <View style={styles.feedList}>
-                {filteredItems.map((item) => {
-                  const isHigh = item.severity === 'high' || item.severity === 'critical';
-                  return (
-                    <SurfaceCard key={item.id} tone="default" style={styles.itemCard}>
-                      <View style={styles.itemTop}>
-                        <View style={styles.itemTagWrap}>
-                          <View
-                            style={[
-                              styles.itemIconCircle,
-                              {
-                                backgroundColor: isHigh
-                                  ? isDark
-                                    ? 'rgba(226, 99, 77, 0.16)'
-                                    : '#FEE2E2'
-                                  : colors.surfaceMint,
-                              },
-                            ]}
-                          >
-                            {item.isAlert ? (
-                              <AlertTriangle
-                                size={15}
-                                color={isHigh ? colors.danger : colors.brand}
-                              />
-                            ) : (
-                              <Lightbulb size={15} color={colors.brand} />
-                            )}
-                          </View>
-                          <Text style={[styles.itemCategory, { color: colors.inkSoft }]}>
-                            {item.category}
-                          </Text>
-                        </View>
-
-                        <Badge variant={isHigh ? 'danger' : 'neutral'}>
-                          {String(item.severity)}
-                        </Badge>
-                      </View>
-
-                      <Text style={[styles.itemTitle, { color: colors.ink }]}>{item.title}</Text>
-                      <Text style={[styles.itemMessage, { color: colors.inkSoft }]}>
-                        {item.message}
+              <View style={styles.feedSections}>
+                {/* AI Insights Section (Tappable -> Deep-Dive Chat) */}
+                {visibleInsights.length > 0 ? (
+                  <View style={styles.sectionBlock}>
+                    <View style={styles.sectionHeader}>
+                      <Text style={[styles.sectionTitle, { color: colors.ink }]}>AI Insights</Text>
+                      <Text style={[styles.sectionHint, { color: colors.inkSoft }]}>
+                        Tap to chat
                       </Text>
-                    </SurfaceCard>
-                  );
-                })}
+                    </View>
+
+                    <View style={styles.cardsStack}>
+                      {visibleInsights.map((insight) => {
+                        const badgeVariant = getInsightBadgeVariant(insight.severity);
+                        return (
+                          <TouchableOpacity
+                            key={insight.id}
+                            activeOpacity={0.85}
+                            onPress={() => openInsightChat(router, insight)}
+                          >
+                            <SurfaceCard tone="default" style={styles.itemCard}>
+                              <View style={styles.itemTop}>
+                                <View style={styles.itemTagWrap}>
+                                  <View
+                                    style={[
+                                      styles.itemIconCircle,
+                                      { backgroundColor: colors.surfaceMint },
+                                    ]}
+                                  >
+                                    <Sparkles size={14} color={colors.brand} />
+                                  </View>
+                                  <Text style={[styles.itemCategory, { color: colors.inkSoft }]}>
+                                    {insight.type ?? 'Insight'}
+                                  </Text>
+                                </View>
+
+                                <Badge variant={badgeVariant}>
+                                  {String(insight.severity ?? 'info')}
+                                </Badge>
+                              </View>
+
+                              <Text style={[styles.itemTitle, { color: colors.ink }]}>
+                                {insight.title}
+                              </Text>
+                              <Text
+                                style={[styles.itemMessage, { color: colors.inkSoft }]}
+                                numberOfLines={3}
+                              >
+                                {insight.message}
+                              </Text>
+
+                              <View style={[styles.askRow, { borderTopColor: colors.line }]}>
+                                <View style={styles.askRowLeft}>
+                                  <MessageSquareText size={14} color={colors.brand} />
+                                  <Text style={[styles.askRowText, { color: colors.brand }]}>
+                                    Ask SpendWise AI
+                                  </Text>
+                                </View>
+                                <ChevronRight size={16} color={colors.brand} />
+                              </View>
+                            </SurfaceCard>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ) : null}
+
+                {/* Alerts Section (Dismissible) */}
+                {visibleAlerts.length > 0 ? (
+                  <View style={styles.sectionBlock}>
+                    <View style={styles.sectionHeader}>
+                      <Text style={[styles.sectionTitle, { color: colors.ink }]}>
+                        Spending Alerts
+                      </Text>
+                      {visibleAlerts.length > 1 ? (
+                        <TouchableOpacity
+                          onPress={() => void handleDismissAll()}
+                          disabled={dismissAllAlerts.isPending}
+                        >
+                          <Text style={[styles.dismissAllText, { color: colors.brand }]}>
+                            {dismissAllAlerts.isPending ? 'Dismissing...' : 'Dismiss all'}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+
+                    <View style={styles.cardsStack}>
+                      {visibleAlerts.map((alert) => {
+                        const badgeVariant = getAlertBadgeVariant(alert.severity);
+                        const isDanger = alert.severity === 'danger';
+                        return (
+                          <SurfaceCard key={alert.id} tone="default" style={styles.itemCard}>
+                            <View style={styles.itemTop}>
+                              <View style={styles.itemTagWrap}>
+                                <View
+                                  style={[
+                                    styles.itemIconCircle,
+                                    {
+                                      backgroundColor: isDanger
+                                        ? isDark
+                                          ? 'rgba(226, 99, 77, 0.16)'
+                                          : '#FEE2E2'
+                                        : colors.surfaceMuted,
+                                    },
+                                  ]}
+                                >
+                                  <AlertTriangle
+                                    size={14}
+                                    color={isDanger ? colors.danger : colors.warning}
+                                  />
+                                </View>
+                                <Text style={[styles.itemCategory, { color: colors.inkSoft }]}>
+                                  {alert.type.replace(/_/g, ' ')}
+                                </Text>
+                              </View>
+
+                              <View style={styles.alertRightActions}>
+                                <Badge variant={badgeVariant}>{alert.severity}</Badge>
+                                <TouchableOpacity
+                                  style={[
+                                    styles.dismissBtn,
+                                    { backgroundColor: colors.surfaceMuted },
+                                  ]}
+                                  onPress={() => void handleDismissAlert(alert.id)}
+                                  disabled={dismissAlert.isPending}
+                                  accessibilityLabel="Dismiss alert"
+                                >
+                                  <X size={14} color={colors.inkSoft} />
+                                </TouchableOpacity>
+                              </View>
+                            </View>
+
+                            <Text style={[styles.itemTitle, { color: colors.ink }]}>
+                              {alert.merchant || alert.category}
+                            </Text>
+                            <Text style={[styles.itemMessage, { color: colors.inkSoft }]}>
+                              {alert.reason}
+                            </Text>
+                          </SurfaceCard>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ) : null}
               </View>
             )}
           </>
@@ -245,6 +467,22 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: '800',
     letterSpacing: -0.4,
+  },
+  refreshAiBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    height: 34,
+    borderRadius: radii.full,
+    borderWidth: 1,
+  },
+  refreshAiText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  disabledBtn: {
+    opacity: 0.6,
   },
   forecastCard: {
     gap: 10,
@@ -285,7 +523,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   filterPill: {
-    paddingHorizontal: 13,
+    paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: radii.full,
     borderWidth: 1,
@@ -294,7 +532,44 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  feedList: {
+  ctaButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderRadius: radii.full,
+  },
+  ctaButtonText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  feedSections: {
+    gap: spacing.lg,
+  },
+  sectionBlock: {
+    gap: spacing.sm + 2,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  sectionHint: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  dismissAllText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  cardsStack: {
     gap: spacing.sm + 2,
   },
   itemCard: {
@@ -305,6 +580,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   itemTagWrap: {
     flexDirection: 'row',
@@ -323,6 +599,18 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textTransform: 'capitalize',
   },
+  alertRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  dismissBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: radii.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   itemTitle: {
     fontSize: 15,
     fontWeight: '700',
@@ -330,5 +618,22 @@ const styles = StyleSheet.create({
   itemMessage: {
     fontSize: 13,
     lineHeight: 19,
+  },
+  askRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 10,
+    marginTop: 2,
+    borderTopWidth: 1,
+  },
+  askRowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  askRowText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

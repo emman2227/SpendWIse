@@ -18,6 +18,7 @@ import { useCategories } from '../../src/lib/api/hooks/use-categories';
 import { useDashboard } from '../../src/lib/api/hooks/use-dashboard';
 import { getCategoryVisual } from '../../src/lib/categories/category-meta';
 import { formatRelativeDayLabel } from '../../src/lib/expenses/date-groups';
+import { openInsightChat } from '../../src/lib/navigation/open-insight';
 import { useSessionStore } from '../../src/store/session-store';
 import { useSheetStore } from '../../src/store/sheet-store';
 import { radii, spacing } from '../../src/theme/tokens';
@@ -238,7 +239,7 @@ export default function HomeScreen() {
             {topInsight ? (
               <TouchableOpacity
                 activeOpacity={0.85}
-                onPress={() => router.push('/(tabs)/analytics')}
+                onPress={() => openInsightChat(router, topInsight)}
               >
                 <SurfaceCard tone="mint" style={styles.insightStrip}>
                   <View style={styles.insightStripRow}>
